@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>率失真理論實驗室 Rate–Distortion Lab</title>
+<style>
+:root{--bg:#0d0a1a;--card:#171233;--card2:#120e2a;--ink:#ece9f9;--mut:#a49cc7;--acc:#c792ff;--acc2:#4dd0c4;--warn:#ffb454;--good:#5ee08a;--line:#322a5e}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1000px 500px at 85% -10%,#2c1a5e 0,var(--bg) 55%);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+.wrap{max-width:1060px;margin:0 auto;padding:18px 14px 40px}
+header h1{font-size:clamp(1.5rem,4.5vw,2.3rem);margin:.2em 0 .1em}
+header h1 .en{color:var(--acc)}
+.sub{color:var(--mut);max-width:74ch}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.card h2{margin:.1em 0 .5em;font-size:1.15rem}
+.card h2 .tag{font-size:.72rem;color:#1d0a33;background:var(--acc);border-radius:99px;padding:2px 9px;vertical-align:middle;margin-left:6px;font-weight:700}
+label{display:block;font-size:.88rem;color:var(--mut);margin:.6em 0 .25em}
+input[type=text],select{width:100%;background:#0c0824;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:1rem}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 170px}
+button{background:var(--acc);color:#1d0a33;border:0;border-radius:9px;padding:10px 14px;font-size:.95rem;font-weight:700;cursor:pointer}
+button.alt{background:#241a55;color:var(--ink);border:1px solid var(--line)}
+button.on{background:var(--acc2);color:#04201d}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kv div{background:#0c0824;border:1px solid var(--line);border-radius:10px;padding:10px}
+.kv .v{font-size:1.18rem;font-weight:800}.kv .k{font-size:.78rem;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
+th{color:var(--mut);font-family:inherit}
+.scroll{overflow-x:auto}
+canvas{width:100%;height:320px;display:block;background:#0c0824;border:1px solid var(--line);border-radius:10px}
+canvas.small{height:200px}
+.mut{color:var(--mut)}.acc{color:var(--acc)}.acc2{color:var(--acc2)}.good{color:var(--good)}.warn{color:var(--warn)}
+footer{color:var(--mut);font-size:.83rem;border-top:1px solid var(--line);padding-top:14px;margin-top:22px}
+details summary{cursor:pointer;color:var(--acc2);font-weight:700}
+.bar-row{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:.85rem}
+.bar-row .lab{width:118px;color:var(--mut);font-family:ui-monospace,Menlo,Consolas,monospace}
+.bar-row .track{flex:1;height:16px;background:#0c0824;border:1px solid var(--line);border-radius:99px;overflow:hidden;display:flex}
+.bar-row .fillD{background:var(--warn)} .bar-row .fillR{background:var(--acc2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>率失真理論實驗室 <span class="en">Rate–Distortion Lab</span></h1>
+<p class="sub">Shannon 的問題：允許平均失真 D 時，最少需要多少位元？Bernoulli 信源 R(D) = H(p) − H(D)；Gaussian 信源 R(D) = ½·log₂(σ²/D)。本頁計算參數式 R(D) 曲線、最佳測試通道、Blahut–Arimoto 迭代求解一般離散信源，以及平行 Gaussian 信源的反向注水（reverse water-filling）功率／位元分配。</p>
+</header>
+
+<section class="card">
+<h2>1 · R(D) 曲線與工作點</h2>
+<div class="row">
+<div><label for="pSlider">Bernoulli 參數 p = <b class="acc" id="pVal">0.11</b></label>
+<input type="range" id="pSlider" min="0.01" max="0.5" step="0.005" value="0.11"></div>
+<div><label for="varSlider">Gaussian 變異數 σ² = <b class="acc2" id="varVal">1.00</b></label>
+<input type="range" id="varSlider" min="0.1" max="10" step="0.05" value="1"></div>
+<div><label for="dSlider">失真 D（Bernoulli 尺度，0…p）= <b class="warn" id="dVal">0.050</b></label>
+<input type="range" id="dSlider" min="0" max="0.5" step="0.002" value="0.05"></div>
+</div>
+<canvas id="rdCanvas" width="960" height="320"></canvas>
+<p class="mut">紫 = Bernoulli R(D)（橫軸 D，縱軸 bits/符號）；青 = Gaussian R(D)（D 以 σ² 為單位正規化後疊圖，教學示意）；橘點 = 目前工作點與切線，斜率 −λ 是「每多容忍一點失真可省的位元」。</p>
+<div class="kv">
+<div><div class="k">Bernoulli R(D)</div><div class="v" id="kvRB">–</div></div>
+<div><div class="k">H(p)（無失真下限）</div><div class="v" id="kvHp">–</div></div>
+<div><div class="k">斜率 λ = −R′(D)</div><div class="v" id="kvLambda">–</div></div>
+<div><div class="k">Gaussian R(D)（同 D/σ²）</div><div class="v" id="kvRG">–</div></div>
+</div>
+</section>
+
+<section class="card">
+<h2>2 · 最佳測試通道 <span class="tag">達到 R(D) 的 q(x̂|x)</span></h2>
+<div class="row">
+<div>
+<h3 class="acc">Bernoulli：反向通道 X = X̂ ⊕ Z</h3>
+<p class="mut">最佳重建 X̂ ~ Bern(q)，q = (p−D)/(1−2D)，噪聲 Z ~ Bern(D) 與 X̂ 獨立。前向測試通道由 Bayes 公式導出：</p>
+<div class="scroll"><table id="bernChannel"></table></div>
+<p class="mono" id="bernMI"></p>
+</div>
+<div>
+<h3 class="acc2">Gaussian：X = X̂ + Z</h3>
+<p class="mut">X̂ ~ N(0, σ²−D)，Z ~ N(0, D) 獨立。等價地，編碼器等於把 X 加上量化噪聲後做 MMSE 縮放；每多 1 bit，失真降為 1/4（6 dB/bit 法則）。</p>
+<div class="scroll"><table id="gaussChannel"></table></div>
+<p class="mono" id="gaussNote"></p>
+</div>
+</div>
+</section>
+
+<section class="card">
+<h2>3 · Blahut–Arimoto 迭代 <span class="tag">一般離散信源，參數斜率 s</span></h2>
+<p class="mut">沒有閉合解時，用斜率 s ≤ 0 參數化：反覆更新 q(x̂|x) ∝ q(x̂)·e<sup>s·d(x,x̂)</sup> 與 q(x̂) = Σ<sub>x</sub> p(x)q(x̂|x)，收斂點即 R(D) 曲線上斜率為 s 的點。Hamming 失真。</p>
+<div class="row">
+<div><label for="baSource">信源</label>
+<select id="baSource">
+<option value="bern">Bernoulli(p)（與閉合解對照）</option>
+<option value="ternary">三元信源 p = (0.5, 0.3, 0.2)</option>
+<option value="quad">四元信源 p = (0.4, 0.3, 0.2, 0.1)</option>
+</select></div>
+<div><label for="sSlider">斜率 s = <b class="acc" id="sVal">−4.0</b>（越負 → 失真越低、位元越多）</label>
+<input type="range" id="sSlider" min="-12" max="-0.05" step="0.05" value="-4"></div>
+</div>
+<div class="kv">
+<div><div class="k">BA 求得 R（bits）</div><div class="v" id="kvBaR">–</div></div>
+<div><div class="k">BA 求得 D</div><div class="v" id="kvBaD">–</div></div>
+<div><div class="k">迭代次數</div><div class="v" id="kvBaIter">–</div></div>
+<div><div class="k">閉合解對照（Bernoulli）</div><div class="v" id="kvBaCheck">–</div></div>
+</div>
+<div class="scroll" style="margin-top:10px"><table id="baTable"></table></div>
+</section>
+
+<section class="card">
+<h2>4 · 反向注水 <span class="tag">平行 Gaussian 信源位元分配</span></h2>
+<p class="mut">多個獨立 Gaussian 分量共用總位元預算時，最佳策略是讓每個「啟用」分量的失真都等於同一水位 θ：R<sub>i</sub> = max(0, ½·log₂(σ<sub>i</sub>²/θ))，D<sub>i</sub> = min(θ, σ<sub>i</sub>²)。變異數低於水位的分量直接放棄（0 bit）。</p>
+<div class="row">
+<div><label for="wfPreset">變異數頻譜（範例）</label>
+<select id="wfPreset">
+<option value="decay">指數衰減（像 DCT 係數）</option>
+<option value="flat">平坦</option>
+<option value="bimodal">雙峰</option>
+<option value="custom">自訂（下方輸入）</option>
+</select></div>
+<div><label for="wfRate">總位元預算 R = <b class="acc" id="wfRateVal">6.0</b> bits</label>
+<input type="range" id="wfRate" min="0" max="24" step="0.1" value="6"></div>
+</div>
+<label for="wfCustom">自訂變異數（逗號分隔）</label>
+<input type="text" id="wfCustom" value="16, 8, 4, 2, 1, 0.5, 0.25, 0.125">
+<div class="kv" style="margin:10px 0">
+<div><div class="k">水位 θ</div><div class="v" id="kvTheta">–</div></div>
+<div><div class="k">總失真 ΣD_i</div><div class="v" id="kvWfD">–</div></div>
+<div><div class="k">啟用分量</div><div class="v" id="kvWfActive">–</div></div>
+<div><div class="k">平均分配的總失真（對照）</div><div class="v" id="kvWfNaive">–</div></div>
+</div>
+<canvas id="wfCanvas" class="small" width="960" height="200"></canvas>
+<div id="wfBars"></div>
+<details><summary>這跟 JPEG / 音訊編碼有什麼關係？</summary>
+<p class="mut">JPEG 把影像切成 DCT 係數後量化，本質上就是在不同變異數的係數間做位元分配；反向注水給出理論最佳分配，水位 θ 對應量化步階。率失真理論同時給出任何有損編碼器不可突破的下限：低於 R(D) 的位元數，不可能達到失真 D——這是 Shannon 有損信源編碼定理。注意 R(D) 是漸近（長區塊）結果，有限長度與實際編碼器會有差距，本頁曲線為理論教學模型。</p>
+</details>
+</section>
+
+<footer>
+<p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型，所有運算皆在你的瀏覽器本機執行，不蒐集任何資料。R(D) 曲線為 Shannon 理論漸近下限（教學模型），實際編碼器效能受區塊長度、量化與熵編碼實作影響；頻譜預設為範例資料。作者不對使用本頁造成的任何損失負責。</p>
+</footer>
+</div>
+
+<script>
+'use strict';
+/* ============ Core rate-distortion math ============ */
+function binaryEntropy(p){
+  if(p<=0||p>=1)return 0;
+  return -p*Math.log2(p)-(1-p)*Math.log2(1-p);
+}
+function bernoulliRD(p,D){
+  var dmax=Math.min(p,1-p);
+  if(D>=dmax)return 0;
+  if(D<=0)return binaryEntropy(p);
+  return binaryEntropy(p)-binaryEntropy(D);
+}
+function gaussianRD(variance,D){
+  if(D>=variance)return 0;
+  if(D<=0)return Infinity;
+  return 0.5*Math.log2(variance/D);
+}
+function bernoulliDofR(p,R){ /* invert R(D) by bisection on D in [0, min(p,1-p)] */
+  var dmax=Math.min(p,1-p);
+  if(R<=0)return dmax;
+  if(R>=binaryEntropy(p))return 0;
+  var lo=0,hi=dmax;
+  for(var i=0;i<100;i++){var mid=(lo+hi)/2;
+    if(bernoulliRD(p,mid)>R)lo=mid;else hi=mid;}
+  return (lo+hi)/2;
+}
+function gaussianDofR(variance,R){
+  if(R<=0)return variance;
+  return variance*Math.pow(2,-2*R);
+}
+function bernoulliSlope(p,D){ /* lambda = -R'(D) = log2((1-D)/D) for 0<D<dmax */
+  var dmax=Math.min(p,1-p);
+  if(D<=0)return Infinity;
+  if(D>=dmax)return Math.log2((1-dmax)/dmax);
+  return Math.log2((1-D)/D);
+}
+function gaussianSlope(variance,D){ /* -R'(D) = 1/(2 D ln 2) */
+  if(D<=0)return Infinity;
+  if(D>=variance)return 1/(2*variance*Math.LN2);
+  return 1/(2*D*Math.LN2);
+}
+/* Optimal Bernoulli test channel: backward X = Xhat xor Z, Z~Bern(D), Xhat~Bern(q) */
+function testChannelBernoulli(p,D){
+  var dmax=Math.min(p,1-p);
+  var Dc=Math.min(Math.max(D,0),dmax);
+  var q=(Dc>=0.5)?0.5:(p-Dc)/(1-2*Dc);
+  /* forward q(xhat|x) via Bayes: P(xhat,x)=P(xhat)P(z=x xor xhat) */
+  var joint=[[ (1-q)*(1-Dc), (1-q)*Dc ],[ q*Dc, q*(1-Dc) ]]; /* [xhat][x] */
+  var px=[1-p,p];
+  var forward=[[0,0],[0,0]]; /* [x][xhat] */
+  for(var x=0;x<2;x++)for(var xh=0;xh<2;xh++)
+    forward[x][xh]=px[x]>0?joint[xh][x]/px[x]:0;
+  var mi=0;
+  for(var a=0;a<2;a++)for(var b=0;b<2;b++){
+    var j=joint[b][a];if(j>0)mi+=j*Math.log2(j/(px[a]*(b?q:1-q)));}
+  var dist=joint[0][1]+joint[1][0];
+  return{q:q,forward:forward,joint:joint,mutualInfo:mi,distortion:dist,D:Dc};
+}
+function testChannelGaussian(variance,D){
+  var Dc=Math.min(Math.max(D,0),variance);
+  return{varXhat:variance-Dc,varZ:Dc,D:Dc,
+    mmseGain:variance>0?(variance-Dc)/variance:0,
+    rate:gaussianRD(variance,Dc)};
+}
+/* Blahut-Arimoto for R(D): slope s<=0, distortion matrix d[x][y] */
+function blahutArimoto(pmf,dist,s,maxIter){
+  maxIter=maxIter||10000;
+  var nx=pmf.length,ny=dist[0].length;
+  var qy=new Array(ny).fill(1/ny);
+  var qyx=null,iter=0;
+  for(iter=0;iter<maxIter;iter++){
+    qyx=[];
+    for(var x=0;x<nx;x++){
+      var row=[],sum=0;
+      for(var y=0;y<ny;y++){var v=qy[y]*Math.exp(s*dist[x][y]);row.push(v);sum+=v;}
+      for(var y2=0;y2<ny;y2++)row[y2]/=sum;
+      qyx.push(row);
+    }
+    var newQy=new Array(ny).fill(0);
+    for(var x2=0;x2<nx;x2++)for(var y3=0;y3<ny;y3++)newQy[y3]+=pmf[x2]*qyx[x2][y3];
+    var delta=0;for(var y4=0;y4<ny;y4++)delta=Math.max(delta,Math.abs(newQy[y4]-qy[y4]));
+    qy=newQy;
+    if(delta<1e-13)break;
+  }
+  var R=0,D=0;
+  for(var x3=0;x3<nx;x3++)for(var y5=0;y5<ny;y5++){
+    var pxy=pmf[x3]*qyx[x3][y5];
+    D+=pxy*dist[x3][y5];
+    if(pxy>0&&qy[y5]>0)R+=pxy*Math.log2(qyx[x3][y5]/qy[y5]);
+  }
+  return{R:R,D:D,qy:qy,qyx:qyx,iterations:iter+1,s:s};
+}
+function hammingDist(n){var d=[];for(var i=0;i<n;i++){var row=[];for(var j=0;j<n;j++)row.push(i===j?0:1);d.push(row);}return d;}
+function entropyPmf(pmf){var H=0;pmf.forEach(function(p){if(p>0)H-=p*Math.log2(p);});return H;}
+/* Reverse water-filling: given total rate, find theta */
+function rateAtTheta(variances,theta){
+  return variances.reduce(function(a,v){return a+(v>theta?0.5*Math.log2(v/theta):0);},0);
+}
+function reverseWaterFilling(variances,totalRate){
+  var maxV=Math.max.apply(null,variances.concat([0]));
+  var theta;
+  if(totalRate<=0||maxV===0)theta=maxV;
+  else{
+    var lo=1e-15,hi=maxV; /* rate(lo) huge, rate(hi)=0 */
+    for(var i=0;i<200;i++){var mid=Math.sqrt(lo*hi);
+      if(rateAtTheta(variances,mid)>totalRate)lo=mid;else hi=mid;}
+    theta=Math.sqrt(lo*hi);
+  }
+  var rates=variances.map(function(v){return v>theta?0.5*Math.log2(v/theta):0;});
+  var dists=variances.map(function(v){return Math.min(theta,v);});
+  return{theta:theta,rates:rates,distortions:dists,
+    totalRate:rates.reduce(function(a,b){return a+b;},0),
+    totalDistortion:dists.reduce(function(a,b){return a+b;},0),
+    active:rates.filter(function(r){return r>0;}).length};
+}
+function waterFillingForDistortion(variances,totalDistortion){
+  var sumV=variances.reduce(function(a,b){return a+b;},0);
+  if(totalDistortion>=sumV)return reverseWaterFilling(variances,0);
+  var lo=0,hi=Math.max.apply(null,variances.concat([0]));
+  for(var i=0;i<200;i++){var mid=(lo+hi)/2;
+    var d=variances.reduce(function(a,v){return a+Math.min(mid,v);},0);
+    if(d<totalDistortion)lo=mid;else hi=mid;}
+  var theta=(lo+hi)/2;
+  var rates=variances.map(function(v){return v>theta?0.5*Math.log2(v/theta):0;});
+  var dists=variances.map(function(v){return Math.min(theta,v);});
+  return{theta:theta,rates:rates,distortions:dists,
+    totalRate:rates.reduce(function(a,b){return a+b;},0),
+    totalDistortion:dists.reduce(function(a,b){return a+b;},0),
+    active:rates.filter(function(r){return r>0;}).length};
+}
+
+/* ============ UI ============ */
+var state={p:0.11,variance:1,D:0.05,ba:null,wf:null};
+function $(id){return document.getElementById(id);}
+function fmt(x,n){return isFinite(x)?x.toFixed(n===undefined?4:n):'∞';}
+function update(){
+  state.p=parseFloat($('pSlider').value);
+  state.variance=parseFloat($('varSlider').value);
+  var dmax=Math.min(state.p,1-state.p);
+  state.D=Math.min(parseFloat($('dSlider').value),dmax);
+  $('pVal').textContent=state.p.toFixed(3);
+  $('varVal').textContent=state.variance.toFixed(2);
+  $('dVal').textContent=state.D.toFixed(3)+(parseFloat($('dSlider').value)>dmax?'（已夾至 p）':'');
+  var RB=bernoulliRD(state.p,state.D);
+  var ratio=state.D/dmax; /* normalized distortion for gaussian overlay */
+  var RG=gaussianRD(state.variance,Math.max(ratio*state.variance,1e-9));
+  $('kvRB').textContent=fmt(RB)+' bits';
+  $('kvHp').textContent=fmt(binaryEntropy(state.p))+' bits';
+  $('kvLambda').textContent=fmt(bernoulliSlope(state.p,state.D),3);
+  $('kvRG').textContent=fmt(RG)+' bits';
+  /* Bernoulli channel table */
+  var tc=testChannelBernoulli(state.p,state.D);
+  $('bernChannel').innerHTML='<tr><th>q(x̂|x)</th><th>x̂=0</th><th>x̂=1</th></tr>'+
+    [0,1].map(function(x){return '<tr><td>x='+x+'</td><td>'+fmt(tc.forward[x][0])+'</td><td>'+fmt(tc.forward[x][1])+'</td></tr>';}).join('');
+  $('bernMI').textContent='q=P(X̂=1)='+fmt(tc.q)+'，I(X;X̂)='+fmt(tc.mutualInfo)+' bits = R(D)，E[d]='+fmt(tc.distortion);
+  /* Gaussian channel */
+  var gD=Math.max(ratio*state.variance,1e-9);
+  var tg=testChannelGaussian(state.variance,gD);
+  $('gaussChannel').innerHTML='<tr><th>量</th><th>值</th></tr>'+
+    '<tr><td>Var(X̂)=σ²−D</td><td>'+fmt(tg.varXhat)+'</td></tr>'+
+    '<tr><td>Var(Z)=D</td><td>'+fmt(tg.varZ)+'</td></tr>'+
+    '<tr><td>MMSE 增益 (σ²−D)/σ²</td><td>'+fmt(tg.mmseGain)+'</td></tr>'+
+    '<tr><td>R(D)</td><td>'+fmt(tg.rate)+' bits</td></tr>';
+  $('gaussNote').textContent='D(R)=σ²·2^(−2R)：R=1→D='+fmt(gaussianDofR(state.variance,1))+
+    '，R=2→D='+fmt(gaussianDofR(state.variance,2))+'，R=3→D='+fmt(gaussianDofR(state.variance,3));
+  drawRD();updateBA();updateWF();
+}
+function drawRD(){
+  var cv=$('rdCanvas');if(!cv||!cv.getContext)return;
+  var ctx=null;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height,padL=56,padB=36,padT=16,padR=16;
+  ctx.clearRect(0,0,W,H);
+  var dmax=Math.min(state.p,1-state.p);
+  var xMax=dmax*1.15,yMax=Math.max(binaryEntropy(state.p),0.2)*1.25;
+  function X(d){return padL+(W-padL-padR)*(d/xMax);}
+  function Y(r){return H-padB-(H-padB-padT)*(r/yMax);}
+  ctx.strokeStyle='#322a5e';ctx.fillStyle='#a49cc7';ctx.font='13px system-ui';
+  ctx.beginPath();ctx.moveTo(padL,padT);ctx.lineTo(padL,H-padB);ctx.lineTo(W-padR,H-padB);ctx.stroke();
+  ctx.fillText('D',W-padR-14,H-12);ctx.fillText('R(D) bits',8,padT+4);
+  ctx.fillText('0',padL-4,H-padB+18);ctx.fillText(dmax.toFixed(2),X(dmax)-12,H-padB+18);
+  /* Bernoulli curve */
+  ctx.strokeStyle='#c792ff';ctx.lineWidth=2.5;ctx.beginPath();
+  for(var i=0;i<=200;i++){var d=xMax*i/200;var r=bernoulliRD(state.p,d);
+    if(i===0)ctx.moveTo(X(d),Y(r));else ctx.lineTo(X(d),Y(r));}
+  ctx.stroke();
+  /* Gaussian curve, D normalized: x axis = (D_g/sigma^2)*dmax */
+  ctx.strokeStyle='#4dd0c4';ctx.beginPath();
+  for(var j=0;j<=200;j++){var frac=0.001+0.999*j/200;var dg=frac*state.variance;
+    var rg=gaussianRD(state.variance,dg);var xx=X(frac*dmax);
+    if(rg>yMax){ctx.moveTo(xx,Y(yMax));continue;}
+    if(j===0)ctx.moveTo(xx,Y(rg));else ctx.lineTo(xx,Y(rg));}
+  ctx.stroke();ctx.lineWidth=1;
+  /* operating point + tangent */
+  var D=state.D,R=bernoulliRD(state.p,D),lam=bernoulliSlope(state.p,D);
+  if(isFinite(lam)&&D>0&&D<dmax){
+    ctx.strokeStyle='#ffb454';ctx.setLineDash([5,4]);ctx.beginPath();
+    var d1=Math.max(0,D-0.35*dmax),d2=Math.min(xMax,D+0.35*dmax);
+    ctx.moveTo(X(d1),Y(Math.max(0,R+lam*(D-d1))));
+    ctx.lineTo(X(d2),Y(Math.max(0,R-lam*(d2-D))));ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.fillStyle='#ffb454';ctx.beginPath();ctx.arc(X(D),Y(R),6,0,2*Math.PI);ctx.fill();
+  ctx.fillStyle='#ece9f9';ctx.fillText('('+D.toFixed(3)+', '+R.toFixed(3)+')',X(D)+10,Y(R)-8);
+  ctx.fillStyle='#c792ff';ctx.fillText('Bernoulli p='+state.p.toFixed(2),padL+12,padT+16);
+  ctx.fillStyle='#4dd0c4';ctx.fillText('Gaussian（正規化）',padL+12,padT+36);
+}
+function updateBA(){
+  var s=parseFloat($('sSlider').value);
+  $('sVal').textContent=s.toFixed(2);
+  var kind=$('baSource').value,pmf;
+  if(kind==='bern')pmf=[1-state.p,state.p];
+  else if(kind==='ternary')pmf=[0.5,0.3,0.2];
+  else pmf=[0.4,0.3,0.2,0.1];
+  var ba=blahutArimoto(pmf,hammingDist(pmf.length),s);
+  state.ba=ba;
+  $('kvBaR').textContent=fmt(ba.R);
+  $('kvBaD').textContent=fmt(ba.D);
+  $('kvBaIter').textContent=ba.iterations;
+  if(kind==='bern'){
+    var closed=bernoulliRD(state.p,ba.D);
+    $('kvBaCheck').textContent='H(p)−H(D)='+fmt(closed)+'（差 '+Math.abs(closed-ba.R).toExponential(1)+'）';
+  }else{
+    $('kvBaCheck').textContent='H(X)='+fmt(entropyPmf(pmf))+' bits（R 上限）';
+  }
+  var html='<tr><th>q(x̂|x)</th>'+pmf.map(function(_,y){return '<th>x̂='+y+'</th>';}).join('')+'<th>p(x)</th></tr>';
+  ba.qyx.forEach(function(row,x){
+    html+='<tr><td>x='+x+'</td>'+row.map(function(v){return '<td>'+fmt(v,3)+'</td>';}).join('')+'<td>'+fmt(pmf[x],3)+'</td></tr>';
+  });
+  html+='<tr><td>q(x̂)</td>'+ba.qy.map(function(v){return '<td>'+fmt(v,3)+'</td>';}).join('')+'<td>—</td></tr>';
+  $('baTable').innerHTML=html;
+}
+function currentVariances(){
+  var preset=$('wfPreset').value;
+  if(preset==='decay')return [16,8,4,2,1,0.5,0.25,0.125];
+  if(preset==='flat')return [2,2,2,2,2,2,2,2];
+  if(preset==='bimodal')return [12,10,0.3,0.2,11,9,0.25,0.15];
+  var vals=$('wfCustom').value.split(/[,\s]+/).map(Number).filter(function(v){return isFinite(v)&&v>0;});
+  return vals.length?vals.slice(0,24):[1];
+}
+function updateWF(){
+  var variances=currentVariances();
+  var totalRate=parseFloat($('wfRate').value);
+  $('wfRateVal').textContent=totalRate.toFixed(1);
+  var wf=reverseWaterFilling(variances,totalRate);
+  state.wf=wf;state.variances=variances;
+  $('kvTheta').textContent=fmt(wf.theta);
+  $('kvWfD').textContent=fmt(wf.totalDistortion);
+  $('kvWfActive').textContent=wf.active+' / '+variances.length;
+  var naiveD=variances.reduce(function(a,v){return a+gaussianDofR(v,totalRate/variances.length);},0);
+  $('kvWfNaive').textContent=fmt(naiveD);
+  var maxV=Math.max.apply(null,variances);
+  $('wfBars').innerHTML=variances.map(function(v,i){
+    var dPct=100*wf.distortions[i]/maxV;
+    return '<div class="bar-row"><span class="lab">#'+i+' σ²='+v+'</span>'+
+      '<span class="track"><span class="fillD" style="width:'+dPct+'%"></span></span>'+
+      '<span class="mono">R='+fmt(wf.rates[i],2)+' D='+fmt(wf.distortions[i],3)+(wf.rates[i]===0?'（放棄）':'')+'</span></div>';
+  }).join('')+'<p class="mut">橘條 = 各分量失真 D_i（相對最大 σ²）；啟用分量的 D_i 都等於水位 θ。</p>';
+  drawWF(variances,wf);
+}
+function drawWF(variances,wf){
+  var cv=$('wfCanvas');if(!cv||!cv.getContext)return;
+  var ctx=null;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var maxV=Math.max.apply(null,variances.concat([0.001]));
+  var bw=W/variances.length;
+  ctx.font='13px system-ui';
+  variances.forEach(function(v,i){
+    var h=(H-50)*(v/maxV);
+    ctx.fillStyle='#322a5e';ctx.fillRect(i*bw+10,H-30-h,bw-20,h);
+    var hd=(H-50)*(wf.distortions[i]/maxV);
+    ctx.fillStyle=wf.rates[i]>0?'#ffb454':'#5a4a7a';
+    ctx.fillRect(i*bw+10,H-30-hd,bw-20,hd);
+    ctx.fillStyle='#a49cc7';ctx.fillText('#'+i,i*bw+14,H-10);
+  });
+  var yTheta=H-30-(H-50)*(wf.theta/maxV);
+  ctx.strokeStyle='#4dd0c4';ctx.setLineDash([6,4]);ctx.beginPath();
+  ctx.moveTo(0,yTheta);ctx.lineTo(W,yTheta);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#4dd0c4';ctx.fillText('水位 θ='+wf.theta.toFixed(3),10,Math.max(16,yTheta-8));
+  ctx.fillStyle='#ece9f9';ctx.fillText('深紫 = σ²，橘 = 失真 D_i（教學示意）',10,18);
+}
+document.addEventListener('DOMContentLoaded',function(){
+  ['pSlider','varSlider','dSlider','sSlider','wfRate'].forEach(function(id){
+    $(id).addEventListener('input',update);});
+  ['baSource','wfPreset'].forEach(function(id){$(id).addEventListener('change',update);});
+  $('wfCustom').addEventListener('input',function(){if($('wfPreset').value==='custom')update();});
+  update();
+});
+window.__app={binaryEntropy:binaryEntropy,bernoulliRD:bernoulliRD,gaussianRD:gaussianRD,
+  bernoulliDofR:bernoulliDofR,gaussianDofR:gaussianDofR,
+  bernoulliSlope:bernoulliSlope,gaussianSlope:gaussianSlope,
+  testChannelBernoulli:testChannelBernoulli,testChannelGaussian:testChannelGaussian,
+  blahutArimoto:blahutArimoto,hammingDist:hammingDist,entropyPmf:entropyPmf,
+  reverseWaterFilling:reverseWaterFilling,waterFillingForDistortion:waterFillingForDistortion,
+  rateAtTheta:rateAtTheta,state:state,update:update};
+</script>
+</body>
+</html>
